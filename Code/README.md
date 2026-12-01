@@ -9,3 +9,4 @@ Code folder for main project code.
 | ml_baselines.py | ML model baselines on extracted features to compare model performance versus more classic ML models on our data. | 
 | model.py | 1D-CNN and LSTM model classes | 
 | train.py | Model training script, GPU use if availible, augmentations/transforms, runs model training, saving checkpoint. |
+| TestModels.ipynb | Uses full pipeline to test many models and compare results, results saved as notebook so can be viewed. |
