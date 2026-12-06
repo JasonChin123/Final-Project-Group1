@@ -46,7 +46,8 @@ def table(df, **kw):
                 unsafe_allow_html=True)
 
 
-tab_bg, tab_data, tab_res, tab_why = st.tabs(["Home", "Sample ECGs", "Results", "Why this ranking"])
+tab_bg, tab_ds, tab_data, tab_how, tab_res, tab_why = st.tabs(
+    ["Home", "Explore the dataset", "Sample ECGs", "How data goes in", "Results", "Why this ranking"])
 
 
 # ---------------- Home ----------------
@@ -120,6 +121,84 @@ def plot_ecg(x, fs=100, seconds=5):
     return fig
 
 
+# ---------------- Explore the dataset ----------------
+with tab_ds:
+    st.header("Explore the dataset")
+    st.write("The whole dataset is one big list of examples. Let's look at one, then at the list.")
+
+    base_ds = str(find_data() or WEB)
+    try:
+        meta_ds = load_meta(base_ds)
+        meta_ds = meta_ds[meta_ds.labels.str.len() > 0]  # keep ECGs with at least one of our 5 labels
+    except Exception as e:
+        meta_ds = None
+        st.caption(f"Could not load the dataset info ({type(e).__name__}). Needs internet or a local copy.")
+
+    if meta_ds is not None:
+        st.subheader("Step 1. One example is one ECG")
+        n = st.slider("Pick an example", 1, len(meta_ds), 1)
+        row = meta_ds.iloc[n - 1]
+        x = load_ecg(base_ds, row.filename_lr)
+        y = [int(c in row.labels) for c in CLASSES]
+
+        st.markdown("**It has two parts. The first part, `x`, is the input: a grid of numbers.**")
+        st.write("1000 rows by 12 columns. One row is one instant in time. One column is one sensor (lead). "
+                 "First 5 rows:")
+        first = pd.DataFrame(x[:5], columns=LEADS).round(3)
+        first.insert(0, "row", range(1, 6))
+        table(first)
+        st.write("The grid is 100 rows per second, so 1000 rows is 10 seconds (those 5 rows are only 0.05 seconds). "
+                 "Drawn as a line graph, the first 500 rows (5 seconds) of one column look like this:")
+        fig, ax = plt.subplots(figsize=(8, 1.6))
+        ax.plot(np.arange(500) / 100, x[:500, 1], color="black", lw=0.8)
+        ax.set_yticks([]); ax.set_xlabel("seconds (lead II)", fontsize=8); ax.tick_params(labelsize=7)
+        for sp in ("top", "right", "left"):
+            ax.spines[sp].set_visible(False)
+        fig.tight_layout(pad=0.4)
+        st.pyplot(fig)
+
+        st.markdown("**The second part, `y`, is the answer: five 1s and 0s.**")
+        st.write("One slot per diagnosis. 1 means this ECG has it, 0 means it doesn't.")
+        table(pd.DataFrame([y], columns=list(CLASSES)))
+
+        st.subheader("Step 2. The dataset is a list of these examples")
+        head = meta_ds.head(6)
+        table(pd.DataFrame({"example": range(1, len(head) + 1),
+                            "x (input)": "1000 x 12 numbers",
+                            "y (answer)": [str([int(c in l) for c in CLASSES]) for l in head.labels]}))
+        st.write(f"There are {len(meta_ds):,} examples in total. Stack all the x's and you get one big array. "
+                 "Stack all the y's and you get another. The models only ever see one example at a time.")
+
+        st.subheader("Step 3. Split the list into three piles")
+        split = meta_ds.strat_fold.map(lambda f: "train" if f <= 8 else "validation" if f == 9 else "test")
+        st.bar_chart(split.value_counts()[["train", "validation", "test"]], height=220)
+        st.write("Like studying for an exam. Train is the practice problems the model learns from. "
+                 "Validation is a quiz used to tune it. Test is the final exam, kept hidden until the end. "
+                 "Some patients have more than one ECG, so the dataset's folds keep each patient's ECGs "
+                 "together in one pile.")
+
+    if meta_ds is not None:
+        st.subheader("Step 4. How it is stored")
+        st.code("""ptbxl_database.csv         one line per ECG: patient, age, diagnosis codes, fold, file name
+records100/00000/
+  00001_lr.hea             tiny text file: how to read the numbers
+  00001_lr.dat             the numbers themselves (binary)""", language=None)
+        st.write("Each ECG is a pair of files, and one CSV lists them all. Our code reads the CSV, opens each pair, "
+                 "and builds x (the numbers) and y (the diagnosis codes turned into 1s and 0s).")
+
+
+def raw_view(x, y=None):
+    """Show exactly what goes into a model: the numbers, not the picture."""
+    st.subheader("Raw input to the model")
+    df = pd.DataFrame(x[:6], columns=LEADS).round(3)
+    df.insert(0, "time step", range(6))
+    table(df)
+    st.write(f"x = {x.shape[0]} rows (time steps) by {x.shape[1]} columns (leads). Only the first 6 rows are shown. "
+             "Each cell is a voltage.")
+    if y is not None:
+        st.write(f"y = {y}   (order: {', '.join(CLASSES)}; 1 means this ECG has that label)")
+
+
 with tab_data:
     st.header("Sample ECGs")
     base = str(find_data() or WEB)
@@ -133,14 +212,116 @@ with tab_data:
             row = subset.iloc[n - 1]
             st.caption(f"ECG #{subset.index[n - 1]}, age {row.age:.0f}, {'F' if row.sex == 1 else 'M'}. "
                        f"Labels: {', '.join(row.labels)}")
+        x = load_ecg(base, row.filename_lr)
+        y = [int(c in row.labels) for c in CLASSES]
         with right:
-            st.pyplot(plot_ecg(load_ecg(base, row.filename_lr)), use_container_width=True)
+            st.pyplot(plot_ecg(x), use_container_width=True)
     except Exception as e:
         st.caption(f"Could not load real ECGs ({type(e).__name__}). Needs internet and wfdb. "
                    "Showing a simulated ECG instead.")
-        st.pyplot(plot_ecg(synthetic_ecg()))
+        x, y = synthetic_ecg(), None
+        st.pyplot(plot_ecg(x))
     st.write("Each trace is one lead. The sharp spike is the heartbeat (QRS), the small bump before it "
              "is the P wave, and the rounded bump after is the T wave. First 5 seconds shown.")
+    raw_view(x, y)
+
+
+# ---------------- How data goes in ----------------
+@st.cache_data(show_spinner=False)
+def example_ecg():
+    try:
+        base = str(find_data() or WEB)
+        meta = load_meta(base)
+        return load_ecg(base, meta[meta.labels.apply(lambda l: l == ["NORM"])].iloc[0].filename_lr), True
+    except Exception:
+        return synthetic_ecg(), False
+
+
+def spectrogram(sig, n_fft=64, hop=8):
+    """Same settings as our Spec2D models: 64-sample window, step 8, log of the magnitude."""
+    p = np.pad(sig, n_fft // 2, mode="reflect")
+    frames = np.stack([p[i:i + n_fft] * np.hanning(n_fft) for i in range(0, len(p) - n_fft + 1, hop)])
+    return np.log1p(np.abs(np.fft.rfft(frames, axis=1))).T  # (33 frequencies, 126 frames)
+
+
+def panel(col, title, models, text, draw):
+    with col:
+        st.subheader(title)
+        st.caption(models)
+        fig, ax = plt.subplots(figsize=(3.4, 2.6))
+        draw(ax)
+        ax.tick_params(labelsize=7)
+        fig.tight_layout(pad=0.4)
+        st.pyplot(fig, use_container_width=True)
+        st.write(text)
+
+
+with tab_how:
+    st.header("How the data goes in, step by step")
+    st.write("This follows our code in order. Nothing is a picture until step 5.")
+    sig, real = example_ecg()
+    lead = sig[:, 1]  # lead II
+
+    st.subheader("Step 1. Read one ECG file")
+    st.code("x = wfdb.rdsamp(path)[0].astype(np.float32)   # shape (1000, 12)", "python")
+    st.write("One ECG is 1000 rows (10 seconds at 100 per second) by 12 columns (leads). Just numbers.")
+    first = pd.DataFrame(sig[:4], columns=LEADS).round(3)
+    first.insert(0, "time step", range(4))
+    table(first)
+
+    st.subheader("Step 2. Load all ECGs and their labels")
+    st.code("signals, labels, folds = load_ptbxl(sampling_rate=100)\n"
+            "# signals: (21430, 1000, 12)    labels: (21430, 5)", "python")
+    st.write("Each label row is five 0/1 values, in the order NORM, MI, STTC, CD, HYP. "
+             "They come from the diagnosis codes in ptbxl_database.csv.")
+
+    st.subheader("Step 3. Split by fold")
+    st.code("(X_train, y_train), (X_val, y_val), (X_test, y_test) = split_by_fold(signals, labels, folds)", "python")
+    st.write("Uses the dataset's recommended folds, so no patient is in both train and test. "
+             "The test set is 2,163 ECGs.")
+
+    st.subheader("Step 4. Batch it and flip it")
+    st.code("x = x.transpose(1, 2)   # (batch, 1000, 12) -> (batch, 12, 1000)", "python")
+    st.write("The 12 leads become channels. This is what every model is handed.")
+
+    st.subheader("Step 5. Each model reshapes it its own way")
+    st.write("Most models use x as is. Three groups change it:")
+
+    def d_cnn(ax):
+        ax.imshow(((sig - sig.mean(0)) / (sig.std(0) + 1e-6)).T, aspect="auto", cmap="gray_r")
+        ax.set_xlabel("time step (1 to 1000)", fontsize=8); ax.set_ylabel("lead (1 to 12)", fontsize=8)
+
+    def d_seq(ax):
+        ax.plot(lead[:100], color="black", lw=0.8)
+        for i in range(0, 100, 4):
+            ax.axvline(i, color="#99aabb", lw=0.5)
+        ax.set_yticks([]); ax.set_xlabel("first second; each band is one step", fontsize=8)
+
+    def d_spec(ax):
+        ax.imshow(spectrogram(lead), origin="lower", aspect="auto", cmap="gray_r")
+        ax.set_xlabel("time frame (126)", fontsize=8); ax.set_ylabel("frequency bin (33)", fontsize=8)
+
+    def d_vit(ax):
+        row = np.interp(np.linspace(0, len(lead) - 1, 224), np.arange(len(lead)), lead)
+        ax.imshow(np.tile(row, (224, 1)), aspect="auto", cmap="gray_r")
+        ax.set_xlabel("time (squeezed to 224)", fontsize=8); ax.set_ylabel("row (copied 224 times)", fontsize=8)
+
+    a, b, c, d = st.columns(4)
+    panel(a, "As is", "CNN, ResNet, Inception, SE, TCN, ConvNeXt, depthwise CNN",
+          "Used unchanged: (12, 1000). The picture is the same table colored in.", d_cnn)
+    panel(b, "Steps", "BiGRU, BiLSTM, CNN-Transformer",
+          "Convs shrink time first, then the model reads the steps in order. "
+          "BiGRU/BiLSTM: (64, 250). Transformer: (128, 125).", d_seq)
+    panel(c, "Spectrogram", "Spectrogram CNN, ResNet18, EfficientNet",
+          "Each lead becomes a frequency-by-time grid. All 12 stacked: (12, 33, 126).", d_spec)
+    panel(d, "Square", "FastViT",
+          "Time squeezed to 224, one row copied 224 times: (12, 224, 224). Looks like stripes.", d_vit)
+    st.caption(("Real PTB-XL ECG (a normal one), lead II shown." if real else "Simulated ECG, not patient data.")
+               + " Logistic regression uses none of these. It gets one flat row of summary numbers per ECG.")
+
+    st.subheader("Step 6. Output")
+    st.code("probs = torch.sigmoid(model(x))   # (batch, 5)\npred = (probs >= 0.5)", "python")
+    st.write("Five numbers between 0 and 1, one per label, checked against y.")
 
 
 # ---------------- Results ----------------
