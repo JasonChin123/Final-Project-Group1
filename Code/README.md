@@ -11,3 +11,4 @@ Code folder for main project code.
 | train.py | Model training script, GPU use if availible, augmentations/transforms, runs model training, saving checkpoint. |
 | TestModels.ipynb | Uses full pipeline to test many models and compare results, results saved as notebook so can be viewed. |
 | app.py | Streamlit application |
+| TestModels.py | The full pipeline for training all models|
