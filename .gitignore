@@ -7,6 +7,10 @@ Data/*
 !Data/README.md
 .venv/*
 
+# Python bytecode cache
+__pycache__/
+*.pyc
+
 # Models and checkpoints
 checkpoints/*
 *.pth
