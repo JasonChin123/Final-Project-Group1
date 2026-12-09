@@ -10,9 +10,12 @@ from torch.utils.data import DataLoader
 from dataloader import EKGDataset, load_ptbxl, split_by_fold
 from metrics import evaluate, format_metrics
 from model import CNN1D, LSTMModel
+from model import InceptionRes1D
 
 CHECKPOINT_DIR = Path(__file__).resolve().parent.parent / "checkpoints"
 MODELS = {"cnn": CNN1D, "lstm": LSTMModel}
+# Registered on its own line: test_models.py patches the two lines above by exact text match.
+MODELS["inceptionres"] = InceptionRes1D
 
 # Use GPU if available
 def get_device():
