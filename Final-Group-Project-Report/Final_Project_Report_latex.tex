@@ -1,0 +1,170 @@
+\documentclass[english,11pt,letterpaper]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage[table]{xcolor}
+\usepackage{caption}
+\usepackage{hyperref}
+\usepackage{listings}
+\usepackage{graphicx}
+\usepackage{subcaption}
+
+% Group colors for Result Analysis table and legend
+\definecolor{groupblue}{RGB}{30,115,190}     % Signal: as is
+\definecolor{groupgreen}{RGB}{46,139,87}     % Signal: in steps
+\definecolor{grouporange}{RGB}{217,119,6}    % Image: spectrogram
+\definecolor{grouppurple}{RGB}{124,58,237}   % Image: square
+\definecolor{groupgrey}{RGB}{107,114,128}    % Summary numbers
+% Soft row background tints by input group
+\definecolor{rowblue}{RGB}{219,234,254}     % Signal: as is
+\definecolor{rowgreen}{RGB}{220,252,231}    % Signal: in steps
+\definecolor{roworange}{RGB}{255,237,213}   % Image: spectrogram
+\definecolor{rowpurple}{RGB}{243,232,255}   % Image: square
+\definecolor{rowgrey}{RGB}{243,244,246}     % Summary numbers
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue,
+  urlcolor=blue
+}
+
+\title{Final Project Report: ECG Classification \\
+       Using Deep Learning on PTB-XL Dataset}
+\author{
+  Authors: Aidan Brown, Adam Burke, Jason Qin  \\
+  Course: DATS 6303 Deep Learning  \\
+  Adviser: Dr Amir Jafari
+}
+\date{December 9 2026}
+
+\begin{document}
+
+\maketitle
+
+
+
+\section{Introduction}
+Electrocardiogram (ECG) analysis plays a critical role in healthcare for the detection of cardiac events. Currently, artificial intelligence (AI) is increasingly being utilized to interpret ECGs, assisting physicians in diagnosing cardiac events within both inpatient and outpatient settings (Martínez-Sellés \& Marina-Breysse, 2023). The application of models such as deep learning for ECG interpretation not only supports medical professionals but also aids other healthcare personnel—such as Emergency Medical Technicians (EMTs)—in the diagnostic process. Given this context, we intend to apply deep learning models (e.g., 1D convolutional neural networks or long short-term memory networks) to real-world medical time-series data. In this project, we will compare deep learning architectures with traditional machine learning models to evaluate the performance and impact of various modeling approaches on ECG analysis and the detection of cardiac events.
+
+\section{Method}
+\subsection{Dataset and Input Representation}
+We utilized a dataset comprising 21,430 electrocardiogram (ECG) records. Each record has a duration of 10 seconds and a sampling frequency of 100 Hz, represented as a $1{,}000 \times 12$ matrix x. In this matrix, the rows correspond to time steps (at 0.01-second intervals), while the columns represent the 12 leads (\texttt{I}, \texttt{II}, \texttt{III}, \texttt{aVR}, \texttt{aVL}, \texttt{aVF}, and \texttt{V1}–\texttt{V6}). Each record is associated with a multi-label binary target vector $y\in{0,1}^5$, covering five major diagnostic categories: Normal (\texttt{NORM}), Myocardial Infarction (\texttt{MI}), ST/T Changes (\texttt{STTC}), Conduction Disorders (\texttt{CD}), and Ventricular Hypertrophy (\texttt{HYP}); this implies that a single ECG record may possess multiple labels simultaneously. The division into training and test sets follows the dataset's recommended fold structure, ensuring that data from the same patient does not appear in both the training set (approximately 17,000 records) and the test set (approximately 2,000 records).
+\clearpage
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Sample 12-Lead ECG Waveform Values Across Initial Time Steps}
+  \label{tab:ecg-sample-timesteps}
+   \begin{tabular}{|r| r r r| r r r| r r r r r r|}
+     \hline
+     Time Step & I & II & III & aVR & aVL & aVF & V1 & V2 & V3 & V4 & V5 & V6 \\
+     \hline
+     1 & -0.119 & -0.055 & 0.064 & 0.086 & -0.091 & 0.004 & -0.069 & -0.031 &  0.000 & -0.026 & -0.039 & -0.079 \\
+     \hline
+     2 & -0.116 & -0.051 & 0.065 & 0.083 & -0.090 & 0.006 & -0.064 & -0.036 & -0.003 & -0.031 & -0.034 & -0.074 \\
+     \hline
+     3 & -0.120 & -0.044 & 0.076 & 0.082 & -0.098 & 0.016 & -0.058 & -0.034 & -0.010 & -0.028 & -0.029 & -0.069 \\
+     \hline
+     4 & -0.117 & -0.038 & 0.080 & 0.077 & -0.098 & 0.021 & -0.050 & -0.030 & -0.015 & -0.023 & -0.022 & -0.064 \\
+     \hline
+    \end{tabular}
+\end{table}
+
+
+\subsection{Model Families and Baseline Models}
+We tried and build some candidate models and conducted a group analysis based on how they process input data:
+\begin{itemize}
+    \item Raw Signal Models ("\texttt{Signal: as is}"): Models that operate directly on 12-lead time-series data at full resolution (comprising 1,000 sampling points). This category includes 1D convolutional architectures (CNN, Depthwise Separable Convolution \texttt{CNN}, \texttt{ResNet}, \texttt{SE-CNN}, \texttt{SE-ResNet}, \texttt{ConvNeXt}), Temporal Convolutional Networks (\texttt{TCN}), and multi-scale architectures (\texttt{Inception}, \texttt{InceptionRes}).
+    \item Sequential/Step-wise Signal Models ("\texttt{Signal: in steps}"): Models that also utilize the same 12-lead time-series data but use recurrent models or hybrid sequential architectures that operate by processing temporal steps. Prior to sequential modeling, the sequence length is compressed within the network using architectures such as \texttt{BiGRU}, \texttt{BiLSTM}, \texttt{LSTM}, or \texttt{CNN-Transformer}.
+    \item Image-based Models ("\texttt{Image: spectrogram}" and "\texttt{Image: square}"): Models that convert the Electrocardiogram (ECG) into a 2D visual representation prior to classification. This category includes CNNs based on spectrograms that transform signals from each lead via short-time Fourier transform (STFT) into 2D time–frequency magnitude maps before classification (\texttt{Spectrogram CNN}, \texttt{Spectrogram ResNet18}, \texttt{Spectrogram EfficientNet}). It also includes Vision Transformers that utilize a square-grid architecture which reshapes the 12-lead signals and transform them—through interpolation or stretching—into a 224 $\times$ 224 square 2D grid, suitable for processing by 2D visual backbone networks (\texttt{FastViT}).
+
+    \item Tabular Baseline Models ("\texttt{Summary numbers}"): Rather than training directly on raw waveforms or transformed 2D images, these models utilize tabular summary features such as descriptive statistics, percentiles, and frequency band energy extracted from 12-lead signals via feature engineering.This category includes \texttt{Logistic Regression}, which serves as a fast, linear baseline for evaluating model performance based on concise summary descriptors.
+        %It also encompasses Gradient-Boosted Tree models—specifically \texttt{LightGBM} and \texttt{XGBoost} — which are capable of capturing non-linear relationships and feature interactions among these summary statistics.
+
+\end{itemize}
+
+\subsection{Evaluation Metrics and Analytical Framework}
+Models were evaluated on PTB-XL fold 10 (\texttt{fold == 10}, with folds 1–8 used for training and fold 9 for validation) using Macro AUC (\texttt{macro\_AUC}), Macro PR-AUC (\texttt{macro\_PR\_AUC}), and Macro F1 (\texttt{macro\_F1} at threshold 0.5) across the five diagnostic superclasses (\texttt{NORM}, \texttt{MI}, \texttt{STTC}, \texttt{CD}, \texttt{HYP}), alongside per-label accuracy, exact-match accuracy, and per-class AUC (\texttt{AUC\_<CLASS>}) in the test comparison script (\texttt{compare()}). In the report analysis, model results were grouped and compared by input representation and architecture structure as implemented in the code—including raw 1D waveforms (\texttt{CNN1D}, \texttt{ResNet1D}, \texttt{Inception1D}, \texttt{InceptionRes1D}, \texttt{SECNN1D}, \texttt{SEResNet1D}, \texttt{TCN1D}, \texttt{ConvNeXt1D}, \texttt{DSCNN1D}), convolutional front-ends paired with recurrent or Transformer sequence layers (\texttt{LSTMModel}, \texttt{ConvBiRNN} for \texttt{bigru}/\texttt{bilstm}, and \texttt{CNNTransformer}), per-lead STFT log-magnitude spectrograms (\texttt{Spec2D} with a custom CNN or \texttt{resnet18} / \texttt{efficientnet\_b0} backbones), 2D bilinear interpolation to a 224 $\times$ 224 grid (\texttt{FastViTECG}), and tabular summary statistics plus FFT band power (\texttt{extract\_features} with LogisticRegression).
+
+\section{Result}
+\begin{table}[htbp]
+  \centering
+  \caption{PTB-XL Test Set Results by Model and Input Group (Fold 10)}
+  \label{tab:ptbxl-model-results}
+  \begin{tabular}{|l| l| c |c |c|}
+    \hline
+    Model & Group & Macro AUC & Macro PR-AUC & Macro F1 \\
+    \hline
+    \rowcolor{rowblue} InceptionRes & Signal: as is & 0.914 & 0.782 & 0.703 \\\hline
+    \rowcolor{rowblue} Inception & Signal: as is & 0.911 & 0.781 & 0.687 \\\hline
+    \rowcolor{rowblue} SE-ResNet & Signal: as is & 0.911 & 0.782 & 0.698 \\\hline
+    \rowcolor{rowgreen} BiGRU & Signal: in steps & 0.910 & 0.780 & 0.695 \\\hline
+    \rowcolor{rowblue} TCN & Signal: as is & 0.910 & 0.784 & 0.688 \\\hline
+    \rowcolor{rowblue} ResNet & Signal: as is & 0.908 & 0.777 & 0.671 \\\hline
+    \rowcolor{rowgreen} LSTM & Signal: in steps & 0.908 & 0.771 & 0.697 \\\hline
+    \rowcolor{rowblue} SE-CNN & Signal: as is & 0.908 & 0.774 & 0.669 \\\hline
+    \rowcolor{rowblue} CNN & Signal: as is & 0.906 & 0.772 & 0.666 \\\hline
+    \rowcolor{rowgreen} CNN-Transformer & Signal: in steps & 0.905 & 0.761 & 0.689 \\\hline
+    \rowcolor{rowgreen} BiLSTM & Signal: in steps & 0.905 & 0.768 & 0.675 \\\hline
+    \rowcolor{rowblue} Depthwise-Sep CNN & Signal: as is & 0.901 & 0.759 & 0.673 \\\hline
+    \rowcolor{rowblue} ConvNeXt & Signal: as is & 0.897 & 0.755 & 0.649 \\\hline
+    \rowcolor{roworange} Spectrogram CNN & Image: spectrogram & 0.890 & 0.741 & 0.650 \\\hline
+    %\rowcolor{rowgrey} LightGBM (baseline) & Summary numbers &  0.881 & 0.738 &  0.639\\\hline
+    %\rowcolor{rowgrey} XGBoost (baseline) & Summary numbers & 0.880 & 0.736 &  0.633\\\hline
+    \rowcolor{roworange} Spectrogram ResNet18 & Image: spectrogram & 0.873 & 0.716 & 0.616 \\\hline
+    \rowcolor{rowpurple} FastViT & Image: square & 0.867 & 0.698 & 0.620 \\\hline
+    %\rowcolor{rowgrey} Logistic regression (baseline) & Summary numbers & 0.861 & 0.689 & 0.589 \\\hline
+    \rowcolor{rowgrey} Logistic regression (baseline) & Summary numbers & 0.859 & 0.688 & -- \\\hline
+    \rowcolor{roworange} Spectrogram EfficientNet & Image: spectrogram & 0.852 & 0.679 & 0.600 \\
+    \hline
+  \end{tabular}
+\end{table}
+\clearpage
+Overall, models that directly read ECG signals as one-dimensional signals outperformed those that converted the signals into two-dimensional images. The \texttt{InceptionRes} model achieved the highest test scores (macro AUC 0.914, macro PR-AUC 0.782, macro F1 0.703).The \texttt{InceptionRes1D} model used parallel convolutional branches with kernel sizes of 3, 7, and 15, combined with skip connections (\texttt{conv\_bn} shortcut). Since ECG waveforms have varying widths (such as sharp, narrow QRS waves and wider P and T waves)  reading the complete signal with multiple window sizes within the same code block helps capture waveforms of varying speeds, while skip connections facilitate smoother training of deeper networks.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[height=5cm,keepaspectratio]{plot/fig3_inceptionres.png}
+  \caption{Architecture flow of \texttt{InceptionRes} (\texttt{InceptionRes1D}, \texttt{Signal:as is}) combining parallel kernel branches (sizes 3, 7, and 15) with a skip connection, achieving the highest test Macro AUC of $0.914$ on PTB-XL fold 10.}
+  \label{fig:inceptionres-flow}
+\end{figure}
+
+
+In the middle range (roughly 0.905 to 0.910 Macro AUC), the performance of models such as \texttt{CNN} (0.906), \texttt{ResNet} (0.908), \texttt{TCN} (0.910), \texttt{BiGRU} (0.910), and \texttt{LSTM} (0.908) is very close to each other. All of these models directly process the 12-lead time-series data without converting it to images. And the small differences between them suggest that the performance limitations lie more in the dataset itself rather than in significant architectural differences (approximately 17,000 training records and imperfect labels). Even when sequence models shorten the internal timeline of the network, they still maintain good temporal structure. For example, \texttt{ConvBiRNN} (\texttt{bigru} and \texttt{bistm}) reduces pooling time by 4 before the recurrent layers, and \texttt{CNNTransformer} reduces pooling time by 8 before the attention layers, they still achieve scores close to 0.91.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[height=5cm,keepaspectratio]{plot/fig2_bigru.png}
+  \caption{Architecture flow of \texttt{BiGRU} (\texttt{Signal:in steps}) via \texttt{ConvBiRNN}, where a convolutional front-end pools the time axis by $4\times$ before the bidirectional GRU sequence layers.}
+  \label{fig:bigru-flow}
+\end{figure}
+
+For the poorly behaved models using image and summary data, converting the ECG to an image representation reduces accuracy (macro AUC of 0.852 to 0.890). \texttt{FastViT} (macro AUC of 0.867) uses bilinear interpolation (F.interpolate) to reshape the 12-lead signal into a 224$\times$224 square grid, which compresses the time by about 4.5 times and blurs sharp QRS complexes. The spectrogram models (0.890 for \texttt{Spectrogram CNN}, 0.873 for \texttt{Spectrogram ResNet18}, and 0.852 for \texttt{Spectrogram EfficientNet}) perform a short-time Fourier transform (torch.stft) on each lead and only take the amplitude (s.abs()). This drops the sign of the wave direction, which is important for \texttt{MI} and \texttt{STTC} information (the upward and upward signs of \texttt{STTC} information). Beside, the logistic regression baseline model based on aggregate features (macro AUC of 0.859 and macro PR-AUC of 0.688) ranks low, only higher than Spectrogram EfficientNet.%Tree-based baselines such as  XGBoost  (macro AUC of 0.8803) and LightGBM (macro AUC of 0.8813) also rank low compared to Deep learning models using signals.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[height=5cm,keepaspectratio]{plot/fig1_ecg_2d_image.png}
+  \caption{Architecture flow for 2D image-based ECG models: \texttt{FastViT} (\texttt{Image:square}) uses bilinear interpolation (\texttt{F.interpolate}) to form a $224 \times 224$ grid, while spectrogram models (\texttt{Image: spectrogram}) compute per-lead \texttt{torch.stft} magnitude (\texttt{s.abs()}) before 2D classification.}
+  \label{fig:ecg-2d-image-flow}
+\end{figure}
+
+
+
+
+\section{Discussion}
+In summary, we find that those models that directly read the 12-lead ECG signals generally outperform those models that convert ECGs into spectrograms or square images. The \texttt{InceptionRes} model performed best  with macro AUC of 0.914 , while most other signal models that use 1D convolutional and sequence models had macro AUCs closely gathered between 0.90 and 0.91, with Macro F1 score fairly close. Converting ECGs to images or reducing early network processing time results in the loss of crucial details for ECG reading.
+
+\section{References}
+
+\begin{enumerate}
+  \item Mart\'{i}nez-Sell\'{e}s, M., \& Marina-Breysse, M. (2023). Current and Future Use of Artificial Intelligence in Electrocardiography. \textit{Journal of Cardiovascular Development and Disease}, 10(4), 175. \url{https://doi.org/10.3390/jcdd10040175}
+
+  \item Wagner, P., Strodthoff, N., Bousseljot, R.-D., Samek, W., \& Schaeffter, T. (2020). PTB-XL, a large publicly available electrocardiography dataset. \textit{Scientific Data}, 7, 154. \url{https://doi.org/10.1038/s41597-020-0495-6}
+
+  \item Wagner, P., Strodthoff, N., Bousseljot, R., Samek, W., \& Schaeffter, T. (2022). PTB-XL, a large publicly available electrocardiography dataset (version 1.0.1). PhysioNet. \url{https://doi.org/10.13026/kfzx-aw45}
+\end{enumerate}
+
+
+\end{document}
