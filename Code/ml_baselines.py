@@ -40,6 +40,8 @@ def extract_features(signals, fs=100):
 
   X = np.concatenate(feats, axis=1) # One disconnected electrode threw an error with logistic regression due to NaN, so we replace NaN with 0.0.
 
+  return np.nan_to_num(X, nan=0.0)
+
 
 def get_model(name):
   if name == "logreg":
